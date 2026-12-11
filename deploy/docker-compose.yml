@@ -1,0 +1,20 @@
+services:
+  ir-crawler:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: ir-crawl-demo:0.1.0
+    init: true
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      IR_BASE_URL: ${IR_BASE_URL:-https://ir.bluemarq.com}
+      IR_USER_AGENT: ${IR_USER_AGENT:-ir-crawl-demo/0.1 (+public-data-crawler)}
+      IR_OUTPUT_DIR: /app/data
+      TESSERACT_PATH: /usr/bin/tesseract
+      PDFTOPPM_PATH: /usr/bin/pdftoppm
+    volumes:
+      - ir_crawl_data:/app/data
+
+volumes:
+  ir_crawl_data:

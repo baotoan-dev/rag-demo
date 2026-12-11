@@ -1,0 +1,25 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: ir-crawl-qdrant
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - ir_qdrant_data:/qdrant/storage
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ir-crawl-ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_NUM_PARALLEL: "4"
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ir_ollama_data:/root/.ollama
+
+volumes:
+  ir_qdrant_data:
+  ir_ollama_data:

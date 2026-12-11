@@ -1,0 +1,12 @@
+node_modules
+dist
+data
+.git
+.superpowers
+*.log
+.env
+.env.*
+!\.env.example
+test
+docs
+DEVELOPER_RELEASE_REVIEW_*.md
