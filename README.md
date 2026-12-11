@@ -83,6 +83,14 @@ Outputs:
 
 `extraction-failed` and `ocr-required` records remain blocked from RAG approval. The current output is a staging diagnostic only; privacy review, normalized-text deduplication, chunking, citation checks, and retrieval evaluation are still required.
 
+For a targeted OCR rerun, pass comma-separated asset URLs with `--ocr-urls`. The batch preserves every other extraction record unchanged, which is useful when repairing a small set of scanned reports:
+
+```powershell
+npm run crawl -- --mode ocr --input data/full-extracted --curated-dir data/chatbot-corpus --assets-dir data/site-full/assets --out data/full-extracted-ocr-q3 --tesseract-path C:\path\to\tesseract.exe --pdftoppm-path C:\path\to\pdftoppm.exe --ocr-urls "https://ir.bluemarq.com/uploads/topics/report-q3.pdf"
+```
+
+The resulting OCR output must be privacy-reviewed and re-chunked before embedding. A local financial-query smoke test may use a separate `staging-only` collection; it must not be promoted to production without resolving the normal approval and privacy gates.
+
 ## Privacy review and normalized deduplication
 
 Run the next gated phase against extraction output:

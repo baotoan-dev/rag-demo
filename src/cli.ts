@@ -154,6 +154,7 @@ async function run(): Promise<void> {
       curatedDirectory: options.curatedDirectory,
       assetDirectory: options.assetsDir,
       outputDirectory: options.output,
+      sourceUrls: options.ocrUrls,
       extractor: new OcrPdfExtractor(undefined, options.pdftoppmPath, options.tesseractPath),
     });
     console.log(JSON.stringify(report, null, 2));
@@ -254,6 +255,7 @@ function parseArgs(args: string[]) {
   const curatedDirectory = values.get('curated-dir') ?? 'data/chatbot-corpus';
   const tesseractPath = values.get('tesseract-path') ?? process.env.TESSERACT_PATH ?? 'tesseract';
   const pdftoppmPath = values.get('pdftoppm-path') ?? process.env.PDFTOPPM_PATH ?? 'pdftoppm';
+  const ocrUrls = values.get('ocr-urls') ? new Set(values.get('ocr-urls')!.split(',').map((url) => url.trim()).filter(Boolean)) : undefined;
   const approvalDirectory = values.get('approval-dir') ?? 'data/approval-pending';
   const privacyDirectory = values.get('privacy-dir') ?? 'data/privacy-reviewed';
   const diagnosticDirectory = values.get('diagnostic-dir') ?? 'data/diagnostic-chunks';
@@ -282,7 +284,7 @@ function parseArgs(args: string[]) {
   if (mode === 'index-qdrant') return { mode, input: values.get('input') ?? 'data/rag-ollama-embedding/embeddings.jsonl', output: values.get('out') ?? 'data/rag-qdrant-index', qdrantUrl, collection, batchSize };
   if (mode === 'query-local') return { mode, queryText, output: values.get('out') ?? 'data/rag-local-query', ollamaUrl, qdrantUrl, collection, embeddingModel, chatModel, limit };
   if (mode === 'evaluate') return { mode, releaseDirectory, output: values.get('out') ?? 'data/pilot-evaluation', questionsPath };
-  if (mode === 'ocr') return { mode, extractionDirectory: values.get('input') ?? 'data/full-extracted', curatedDirectory, assetsDir: values.get('assets-dir') ?? 'data/site-full/assets', output: values.get('out') ?? 'data/full-extracted-ocr', tesseractPath, pdftoppmPath };
+  if (mode === 'ocr') return { mode, extractionDirectory: values.get('input') ?? 'data/full-extracted', curatedDirectory, assetsDir: values.get('assets-dir') ?? 'data/site-full/assets', output: values.get('out') ?? 'data/full-extracted-ocr', tesseractPath, pdftoppmPath, ocrUrls };
   if (mode === 'handoff-unreviewed') return { mode, privacyDirectory: values.get('privacy-dir') ?? 'data/full-privacy', diagnosticDirectory: values.get('diagnostic-dir') ?? 'data/full-diagnostic-chunks', output: values.get('out') ?? 'data/chatbot-handoff-unreviewed' };
   if (mode === 'shared-package') return { mode, sourceDirectory: values.get('source-dir') ?? 'data/site-full', processedDirectory: values.get('processed-dir') ?? 'data/full-privacy', ragDirectory: values.get('rag-dir') ?? 'data/chatbot-handoff-unreviewed', output: values.get('out') ?? 'data/shared-corpus' };
   return { mode, years, languages, kinds, downloadLimit };

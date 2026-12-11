@@ -28,6 +28,11 @@ export async function queryLocalRag(input: LocalRagQueryInput): Promise<LocalRag
   const store = new QdrantVectorStore({ baseUrl: input.qdrantUrl, collection: input.collection });
   const retrieved = await store.query(vector, { limit: Math.max(input.limit * 4, 20), releaseId: input.releaseId });
   const matches = rankRetrievedMatches(input.query, retrieved).slice(0, input.limit);
+  if (requiresFinancialDetail(input.query) && !containsFinancialDetail(matches)) {
+    return result(input.query, 'Corpus hien tai chi co tieu de va tep dinh kem; chua co so lieu doanh thu, loi nhuan hoac tai san trong vector index. Can OCR PDF truoc khi hoi chi tiet.', matches);
+  }
+  const financialAnswer = extractFinancialAnswer(input.query, matches);
+  if (financialAnswer) return result(input.query, financialAnswer, matches);
   const deterministicAnswer = extractAuthoritativeLeadershipAnswer(input.query, matches);
   if (deterministicAnswer) return result(input.query, deterministicAnswer, matches);
   const context = matches.map((match, index) => `[${index + 1}] ${match.text}\nSource: ${match.sourceUrl}`).join('\n\n');
@@ -56,13 +61,19 @@ export function rankRetrievedMatches(query: string, matches: VectorSearchResult[
   const normalizedQuery = normalize(query);
   const leadership = ['chu tich hdqt', 'tong giam doc', 'hoi dong quan tri', 'thanh vien hdqt', 'ban lanh dao'].some((term) => normalizedQuery.includes(term));
   const event = ['rong xanh', 'the prive', 'su kien'].some((term) => normalizedQuery.includes(term));
+  const financial = requiresFinancialDetail(query);
   return matches.map((match) => {
     const source = normalize(match.sourceUrl);
     const text = normalize(match.text);
     const lexicalHits = tokenize(normalizedQuery).filter((token) => token.length > 2 && (text.includes(token) || source.includes(token))).length;
     let score = match.score + Math.min(0.16, lexicalHits * 0.025);
     if (leadership && isLeadershipSource(source)) score += 1;
-    if (event && source.includes('/dxg-rong-xanh-troi-day-he-lo-tiem-nang-bung-no-loi-nhuan-tu-sieu-du-an-the-prive')) score += 0.5;
+    if (event && source.includes('/dxg-rong-xanh-troi-day-he-lo-tiem-nang-bung-noi-loi-nhuan-tu-sieu-du-an-the-prive')) score += 0.5;
+    if (financial) {
+      if (!isStandaloneSource(source)) score += 0.08;
+      if (source.includes('giai-trinh-chenh-lech-lnst-q3-2025')) score += 0.08;
+      if (text.includes('tong doanh thu') || text.includes('bctc hop nhat') || text.includes('consolidated financial statement')) score += 0.05;
+    }
     return { match, score };
   }).sort((left, right) => right.score - left.score).map(({ match }) => match);
 }
@@ -72,8 +83,9 @@ export function extractAuthoritativeLeadershipAnswer(query: string, matches: Vec
   const authoritative = matches.find((match) => isLeadershipSource(match.sourceUrl));
   if (!authoritative) return undefined;
   if (normalizedQuery.includes('thanh vien hdqt') || normalizedQuery.includes('hoi dong quan tri')) {
-    const start = authoritative.text.indexOf('\u0048\u1ed8\u0049 \u0110\u1ed2\u004e\u0047 \u0051\u0055\u1ea2\u004e \u0054\u0052\u1eca');
-    const end = authoritative.text.indexOf('\u1ee6\u0059 \u0042\u0041\u004e \u004b\u0049\u1ec2\u004d \u0054\u004f\u00c1\u004e', start + 1);
+    const normalizedText = normalize(authoritative.text);
+    const start = normalizedText.indexOf('hoi dong quan tri');
+    const end = normalizedText.indexOf('uy ban kiem toan', start + 1);
     if (start >= 0 && end > start) return `Theo trang Ban lanh dao hien tai: ${authoritative.text.slice(start, end).replace(/H\u0110QTCh\u1ee7/gu, 'H\u0110QT; Ch\u1ee7').trim()}\nSource: ${authoritative.sourceUrl}`;
   }
   const rolePattern = normalizedQuery.includes('tong giam doc') ? /T\u1ed5ng Gi\u00e1m \u0111\u1ed1c/iu : normalizedQuery.includes('chu tich hdqt') ? /Ch\u1ee7 t\u1ecbch H\u0110QT/iu : undefined;
@@ -87,14 +99,57 @@ export function extractAuthoritativeLeadershipAnswer(query: string, matches: Vec
   return person ? `${person} - ${roleMatch[0]}.\nSource: ${authoritative.sourceUrl}` : undefined;
 }
 
+export function extractFinancialAnswer(query: string, matches: VectorSearchResult[]): string | undefined {
+  const normalizedQuery = normalize(query);
+  const asksBusinessSummary = normalizedQuery.includes('ket qua kinh doanh') || (normalizedQuery.includes('doanh thu') && normalizedQuery.includes('loi nhuan'));
+  if (!asksBusinessSummary) return undefined;
+  const standalone = normalizedQuery.includes('rieng') || normalizedQuery.includes('cong ty me') || normalizedQuery.includes('separate');
+  const consolidatedSources = matches.filter((match) => {
+    const source = normalize(match.sourceUrl);
+    return source.includes('bctc-hn-q3-2025') || source.includes('fs-cons-q3-2025') || source.includes('giai-trinh-chenh-lech-lnst-q3-2025');
+  });
+  const preferred = standalone ? matches : consolidatedSources;
+  const revenue = firstNumber(preferred, /tong doanh thu[\s\S]{0,160}?(\(?\d[\d.,]*\)?)/iu, (match) => !standalone && isStandaloneSource(match.sourceUrl));
+  const netProfit = standalone
+    ? firstNumber(preferred, /loi nhuan sau thue(?: thu nhap doanh nghiep)?[\s\S]{0,120}?(?:rieng|separate)[\s\S]{0,80}?(\(?\d[\d.,]*\)?)/iu)
+    : firstNumber(preferred, /(?:bctc hop nhat|consolidated financial statement)\)\s*(\(?\d[\d.,]*\)?)/iu);
+  if (!revenue || !netProfit) return undefined;
+  const scope = standalone ? 'bao cao rieng cong ty me' : 'bao cao hop nhat';
+  const source = (revenue.match ?? netProfit.match).sourceUrl;
+  return `Theo ${scope} quy III/2025: doanh thu ${revenue.value} VND; loi nhuan sau thue ${netProfit.value} VND.\nSource: ${source}`;
+}
+
+function firstNumber(matches: VectorSearchResult[], pattern: RegExp, reject?: (match: VectorSearchResult) => boolean): { value: string; match: VectorSearchResult } | undefined {
+  for (const match of matches) {
+    if (reject?.(match)) continue;
+    const found = normalize(match.text).match(pattern);
+    if (found?.[1]) return { value: found[1].trim(), match };
+  }
+  return undefined;
+}
+
 function normalize(value: string): string {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/gu, '').replace(/[đĐ]/gu, 'd').toLocaleLowerCase('vi');
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/gu, '').replace(/[\u0111\u0110]/gu, 'd').toLocaleLowerCase('vi');
 }
 
 function isLeadershipSource(sourceUrl: string): boolean {
   return normalize(sourceUrl).trim().includes('/ban-lanh-dao');
 }
 
+function isStandaloneSource(sourceUrl: string): boolean {
+  const source = normalize(sourceUrl);
+  return source.includes('bctc-rieng-q3-2025') || source.includes('fs-sep-q3-2025');
+}
+
 function tokenize(value: string): string[] {
   return value.split(/[^a-z0-9]+/u).filter(Boolean);
+}
+
+function requiresFinancialDetail(query: string): boolean {
+  const normalized = normalize(query);
+  return normalized.includes('ket qua kinh doanh') || normalized.includes('doanh thu') || normalized.includes('loi nhuan') || normalized.includes('tai san') || normalized.includes('dong tien');
+}
+
+function containsFinancialDetail(matches: VectorSearchResult[]): boolean {
+  return matches.some((match) => /\b\d[\d.,]*\s*(ty|trieu|vnd|dong|%|billion|million)\b/iu.test(normalize(match.text)) && match.text.length > 100);
 }

@@ -11,6 +11,7 @@ export interface OcrBatchInput {
   curatedDirectory: string;
   assetDirectory: string;
   outputDirectory: string;
+  sourceUrls?: ReadonlySet<string>;
   extractor?: Pick<OcrPdfExtractor, 'extract'>;
 }
 
@@ -37,7 +38,7 @@ export async function runOcrBatch(input: OcrBatchInput): Promise<OcrBatchReport>
   await writeFile(errorsPath, '', 'utf8');
   const extractor = input.extractor ?? new OcrPdfExtractor();
 
-  const results = await mapWithConcurrency(documents, 4, async (document) => processDocument(document, assetByUrl, localFiles, extractor));
+  const results = await mapWithConcurrency(documents, 4, async (document) => processDocument(document, assetByUrl, localFiles, extractor, input.sourceUrls));
   for (const result of results) {
     if (result.unchanged) report.unchanged += 1;
     if (result.ocrCandidate) report.ocrCandidates += 1;
@@ -63,8 +64,8 @@ interface OcrDocumentResult {
   error?: unknown;
 }
 
-async function processDocument(document: ExtractedDocument, assetByUrl: Map<string, SelectedAsset>, localFiles: string[], extractor: Pick<OcrPdfExtractor, 'extract'>): Promise<OcrDocumentResult> {
-  if (document.status === 'extracted') return { output: document, unchanged: true, ocrCandidate: false, ocrProcessed: false, recovered: false, failed: false, missing: false };
+async function processDocument(document: ExtractedDocument, assetByUrl: Map<string, SelectedAsset>, localFiles: string[], extractor: Pick<OcrPdfExtractor, 'extract'>, sourceUrls?: ReadonlySet<string>): Promise<OcrDocumentResult> {
+  if (document.status === 'extracted' || (sourceUrls && !sourceUrls.has(document.sourceUrl))) return { output: document, unchanged: true, ocrCandidate: false, ocrProcessed: false, recovered: false, failed: false, missing: false };
   const asset = assetByUrl.get(document.sourceUrl);
   const localPath = asset ? resolveAssetFile(localFiles, asset.assetUrl) : undefined;
   if (!localPath) return { output: document, unchanged: false, ocrCandidate: true, ocrProcessed: false, recovered: false, failed: true, missing: true, error: { kind: 'asset', url: document.sourceUrl, message: 'ocr-local-asset-not-found' } };

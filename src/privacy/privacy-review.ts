@@ -38,8 +38,9 @@ export async function reviewExtractionDirectory(input: PrivacyReviewInput, detec
 
   for (const document of documents) {
     const normalizedTextHash = hash(normalizeForDeduplication(document.text));
-    const duplicateGroupId = `${document.language}:${normalizedTextHash}`;
-    const duplicateOf = firstByGroup.get(duplicateGroupId);
+    const hasExtractedText = document.text.trim().length > 0;
+    const duplicateGroupId = hasExtractedText ? `${document.language}:${normalizedTextHash}` : `${document.language}:unresolved:${document.documentId}`;
+    const duplicateOf = hasExtractedText ? firstByGroup.get(duplicateGroupId) : undefined;
     if (duplicateOf) report.duplicateDocuments += 1;
     else {
       firstByGroup.set(duplicateGroupId, document.documentId);
