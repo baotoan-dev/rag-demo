@@ -243,3 +243,17 @@ The semantic smoke test completed with 2,542 chunks at 1,024 dimensions and
 returned Ông Bùi Ngọc Đức from `https://ir.bluemarq.com/ban-lanh-dao`. It is
 still explicitly local/staging (`productionReady=false`); the full release
 remains governed by its approval and OCR gates.
+
+To expose the local RAG flow through a bounded HTTP API instead of invoking the
+CLI per request:
+
+```powershell
+$env:RAG_MAX_CONCURRENCY = "2"
+$env:RAG_MAX_QUEUE = "32"
+npm run rag:server
+```
+
+The API exposes `GET /healthz` and `POST /query`. It has an in-process cache,
+bounded concurrency, a bounded queue, request-size validation, and returns 429
+when the queue is full. Use Redis/external cache, authentication, metrics, and
+multiple GPU-backed model replicas before public production traffic.
